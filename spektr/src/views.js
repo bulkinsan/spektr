@@ -1,0 +1,45 @@
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const e = escapeHtml;
+const day = value => new Date(value+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+const topicUrl = topic => '/?rubric='+encodeURIComponent(topic);
+const articleUrl = a => '/article/'+encodeURIComponent(a.slug);
+const action = (label,kind='') => '<button class="btn '+kind+'">'+label+'</button>';
+const badge = a => '<span class="tag">'+e(a.topic)+'</span>';
+const art = (a,hero=false) => '<a class="card '+(hero?'hero':'')+'" href="'+articleUrl(a)+'">'+(a.image?'<img src="'+e(a.image)+'" alt="" '+(hero?'fetchpriority="high"':'loading="lazy"')+'>':'')+'<div>'+badge(a)+'<span class="format">'+e(a.format)+'</span></div><'+(hero?'h2':'h3')+'>'+e(a.title)+'</'+(hero?'h2':'h3')+'><p>'+e(a.description)+'</p></a>';
+function layout(title, content, {q='',topic='',description='Журнал о науке и технологиях'}={}) {
+ return '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="'+e(description)+'"><title>'+e(title)+' · Спектр</title><link rel="stylesheet" href="/style.css"></head><body><header class="mast"><div class="shell"><a class="brand" href="/"><span class="mark" aria-hidden="true">✳</span>спектр</a><span class="slogan">Журнал о науке и технологиях</span><form class="search" action="/" role="search"><label class="sr" for="search">Поиск по журналу</label><input id="search" type="search" name="q" placeholder="Поиск" value="'+e(q)+'" maxlength="120"><button class="btn" aria-label="Найти">⌕</button></form></div></header><nav class="nav" aria-label="Рубрики"><div class="shell">'+['Все материалы',...topics].map((t,i)=>'<a href="'+(i?topicUrl(t):'/')+'"'+((i?t===topic:!topic)?' class="active" aria-current="page"':'')+'>'+e(t)+'</a>').join('')+'</div></nav><main class="shell">'+content+'</main><footer class="foot"><div class="shell"><span>© Спектр</span><span>Наука и технологии</span><a href="/admin">Редакция ↗</a></div></footer></body></html>';
+}
+function home(list, q, topic) {
+ if(q||topic){
+  const title=q?'Результаты поиска':topic;
+  return layout(title,'<div class="section"><h1>'+e(title)+'</h1></div>'+(list.length?'<div class="feed-main">'+list.map(a=>art(a)).join('')+'</div>':'<p class="muted">Материалы не найдены.</p>'),{q,topic});
+ }
+ const featured = list.find(a=>a.featured)||list[0];
+ const others = list.filter(a=>a!==featured);
+ const front = featured?'<div class="edition"><strong>● &nbsp; Главное</strong><span>Научный журнал</span></div><div class="grid">'+art(featured,true)+others.slice(0,2).map(a=>art(a)).join('')+'</div>':'';
+ return layout('Главная','<h1 class="sr">Спектр</h1>'+front+'<div class="section"><h2>Лента материалов</h2><small>'+list.length+'</small></div>'+(list.length?'<div class="feed"><div class="feed-main">'+(others.length>2?others.slice(2):list).map(a=>art(a)).join('')+'</div><aside class="ticker"><h3>Последние публикации</h3>'+list.slice(0,8).map(a=>'<a href="'+articleUrl(a)+'"><small>'+day(a.date)+' · '+e(a.topic)+'</small>'+e(a.title)+'</a>').join('')+'</aside></div>':'<p>Публикаций пока нет.</p>'));
+}
+function article(a, preview=false) {
+ const body = a.body.split(/\r?\n/).reduce((blocks,line)=>{
+  if (line.startsWith('## ')) blocks.push({heading:true,text:line.slice(3)});
+  else if (!line.trim()) blocks.push({text:''});
+  else if (blocks.at(-1)?.heading===false && blocks.at(-1).text) blocks.at(-1).text+='\n'+line;
+  else blocks.push({heading:false,text:line});
+  return blocks;
+ },[]).filter(b=>b.text).map(b=>b.heading?'<h2>'+e(b.text)+'</h2>':'<p>'+e(b.text)+'</p>').join('');
+ return layout(a.title,'<article class="article">'+(preview?'<p class="notice">Предпросмотр · <a href="/admin/edit/'+e(a.id)+'">К редактированию</a></p>':'')+'<a href="'+topicUrl(a.topic)+'">'+badge(a)+'</a><span class="format">'+e(a.format)+'</span><h1>'+e(a.title)+'</h1><p class="lead">'+e(a.description)+'</p><p class="muted">'+e(a.author)+' · '+day(a.date)+(a.time?' · '+e(a.time):'')+'</p>'+(a.image?'<img class="cover" src="'+e(a.image)+'" alt="'+e(a.alt)+'">':'')+'<div class="body">'+body+'</div></article>',{topic:a.topic,description:a.description});
+}
+const msg = (value,error=false)=>value?'<p role="status" class="notice '+(error?'error':'')+'">'+e(value)+'</p>':'';
+function login(enabled, error='') {
+ return layout('Вход в редакцию','<section class="admin login"><div class="section"><h1>Вход в редакцию</h1></div><div class="panel">'+msg(error,true)+(enabled?'<form method="post" action="/admin/login"><label class="field">Пароль редакции<input name="password" type="password" required autocomplete="current-password" maxlength="200"></label>'+action('Войти','primary')+'</form>':'<p>Задайте ADMIN_PASSWORD на сервере, чтобы открыть доступ к редакции.</p>')+'</div></section>');
+}
+function dashboard(list, search, filter, feedback) {
+ return layout('Редакция','<section class="admin"><div class="section"><h1>Материалы</h1><form method="post" action="/admin/logout">'+action('Выйти')+'</form></div>'+msg(feedback)+'<div class="bar"><form class="actions filters" action="/admin"><input aria-label="Заголовок" name="q" placeholder="Найти материал" value="'+e(search)+'"><select aria-label="Статус" name="status"><option value="">Все статусы</option><option value="draft" '+(filter==='draft'?'selected':'')+'>Черновики</option><option value="published" '+(filter==='published'?'selected':'')+'>Опубликованные</option></select>'+action('Найти')+'</form><a class="btn primary" href="/admin/edit/new">+ Новый материал</a></div><div class="panel">'+(list.length?list.map(a=>'<div class="admin-row"><div><a href="/admin/edit/'+e(a.id)+'"><strong>'+e(a.title)+'</strong></a><small>'+e(a.topic)+' · '+(a.status==='published'?'Опубликовано':'Черновик')+(a.featured?' · Главное':'')+' · '+day(a.date)+'</small></div><a class="btn" href="/admin/edit/'+e(a.id)+'">Редактировать</a></div>').join(''):'<p>Материалы не найдены.</p>')+'</div></section>');
+}
+const field = (label,name,value,attrs='')=>'<label class="field">'+label+'<input name="'+name+'" value="'+e(value)+'" '+attrs+'></label>';
+const area = (label,name,value,attrs='')=>'<label class="field">'+label+'<textarea name="'+name+'" '+attrs+'>'+e(value)+'</textarea></label>';
+function editor(a, isNew, error='', saved=false) {
+ const id = isNew?'new':a.id;
+ const selects = (label,name,items) => '<label class="field">'+label+'<select name="'+name+'">'+items.map(t=>'<option'+(a[name]===t?' selected':'')+'>'+e(t)+'</option>').join('')+'</select></label>';
+ return layout('Редактор','<section class="admin"><a href="/admin">← К материалам</a><div class="section"><h1>'+(isNew?'Новый материал':'Редактирование')+'</h1>'+(!isNew?'<a class="btn" href="/admin/preview/'+e(id)+'" target="_blank" rel="noopener">Предпросмотр ↗</a>':'')+'</div>'+msg(error,true)+msg(saved?'Изменения сохранены.':'')+'<form class="panel" method="post" enctype="multipart/form-data" action="/admin/edit/'+e(id)+'">'+field('Заголовок','title',a.title,'required maxlength="160"')+field('Адрес статьи (slug)','slug',a.slug,'maxlength="90" placeholder="Оставьте пустым для автоматического адреса"')+area('Краткое описание','description',a.description,'maxlength="300" required')+'<div class="form-grid">'+selects('Рубрика','topic',topics)+selects('Формат','format',['Статья','Разбор','Новость','Интервью'])+'</div><div class="form-grid">'+field('Автор','author',a.author,'maxlength="100" required')+field('Дата публикации','date',a.date,'type="date" required')+field('Время чтения','time',a.time,'maxlength="24" placeholder="Например, 5 мин"')+'</div>'+(a.image?'<img class="preview-cover" src="'+e(a.image)+'" alt="">':'')+field('URL обложки','image',a.image?.startsWith('/uploads/')?'':a.image,'maxlength="1000" placeholder="https://…"')+'<label class="field">Или загрузите обложку<input type="file" name="cover" accept="image/jpeg,image/png,image/webp,image/avif"><small>JPG, PNG, WebP или AVIF, до 650 КБ. Новый файл заменит текущую обложку.</small></label>'+(a.image?'<label class="field"><input type="checkbox" name="removeImage"> Убрать текущую обложку</label>':'')+field('Описание изображения','alt',a.alt,'maxlength="180"')+area('Текст статьи','body',a.body,'maxlength="60000" required placeholder="Пустая строка — новый абзац. ## Заголовок — подзаголовок."')+'<label class="field"><input type="checkbox" name="featured" '+(a.featured?'checked':'')+'> Поставить в блок «Главное»</label><div class="actions"><button class="btn primary" name="status" value="published">Опубликовать</button><button class="btn" name="status" value="draft">Сохранить черновик</button></div></form>'+(!isNew?'<details class="panel"><summary>Удаление материала</summary><form method="post" action="/admin/delete/'+e(id)+'"><p>Материал будет удалён из редакции и с сайта.</p>'+action('Удалить материал','danger')+'</form></details>':'')+'</section>');
+}

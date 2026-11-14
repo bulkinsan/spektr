@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS articles (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  data TEXT NOT NULL,
+  cover TEXT
+);
